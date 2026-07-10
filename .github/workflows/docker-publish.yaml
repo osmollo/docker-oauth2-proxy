@@ -8,12 +8,14 @@ jobs:
   build-and-push:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       packages: write
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Read release.json
         id: release
@@ -64,3 +66,44 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Generate changelog
+        id: changelog
+        run: |
+          VERSION="${{ steps.release.outputs.version }}"
+          LAST_TAG=$(git tag --sort=-version:refname | grep -E '^v[0-9]' | head -n1 2>/dev/null || echo "")
+          if [ -n "$LAST_TAG" ]; then
+            COMMITS=$(git log --pretty=format:"- %s (%h)" "$LAST_TAG"..HEAD)
+          else
+            COMMITS=$(git log --pretty=format:"- %s (%h)" HEAD)
+          fi
+          echo "last_tag=${LAST_TAG}" >> "$GITHUB_OUTPUT"
+          {
+            echo "body<<EOF"
+            echo "## v${VERSION}"
+            echo ""
+            echo "### Docker"
+            echo "\`\`\`"
+            echo "docker pull osmollo/${{ steps.release.outputs.name }}:${VERSION}"
+            echo "docker pull ghcr.io/${{ github.repository_owner }}/${{ steps.release.outputs.name }}:${VERSION}"
+            echo "\`\`\`"
+            echo ""
+            echo "### Commits"
+            echo "${COMMITS}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create release
+        if: steps.changelog.outputs.last_tag != format('v{0}', steps.release.outputs.version)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="${{ steps.release.outputs.version }}"
+          TAG="v${VERSION}"
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "Tag ${TAG} already exists, skipping release"
+          else
+            gh release create "$TAG" \
+              --title "${TAG}" \
+              --notes "${{ steps.changelog.outputs.body }}"
+          fi
