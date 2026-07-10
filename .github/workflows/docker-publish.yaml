@@ -1,15 +1,11 @@
 name: Build and Push Docker Image
 
 on:
-  pull_request:
-    types: [closed]
-    branches: [main]
   push:
     branches: [main]
 
 jobs:
   build-and-push:
-    if: github.event_name == 'push' || github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -54,6 +50,7 @@ jobs:
             ${{ secrets.DOCKERHUB_USERNAME }}/${{ steps.release.outputs.name }}
             ghcr.io/${{ github.repository_owner }}/${{ steps.release.outputs.name }}
           tags: |
+            type=raw,value=${{ steps.release.outputs.version }}-${{ github.sha }}
             type=raw,value=${{ steps.release.outputs.version }}
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha
